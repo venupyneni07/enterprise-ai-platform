@@ -1,0 +1,114 @@
+name: FastAPI CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/day14-fastapi]
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests:
+    name: FastAPI Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: python -m pip install -r apps/api/requirements.lock
+
+      - name: Verify dependencies
+        run: python -m pip check
+
+      - name: Validate Python syntax
+        run: |
+          python -m py_compile \
+            apps/api/app/main.py \
+            apps/api/app/logging_config.py \
+            apps/api/tests/test_api.py
+
+      - name: Run automated API tests
+        run: python -m pytest apps/api/tests/test_api.py -v
+
+  docker-smoke:
+    name: Runtime-Minimal Docker Smoke
+    needs: api-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build runtime-minimal image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            -f Dockerfile.runtime-minimal \
+            -t enterprise-ai-fastapi:ci .
+
+      - name: Validate hardened container
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cid="$(docker run \
+            --pull never \
+            --rm \
+            -d \
+            --network none \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
+            --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --pids-limit 128 \
+            --memory 384m \
+            --cpus 1 \
+            enterprise-ai-fastapi:ci)"
+
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+
+          ready=0
+
+          for attempt in $(seq 1 20); do
+            if docker exec "$cid" python -c \
+              'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health/live", timeout=2).close()' \
+              >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" -ne 1 ]; then
+            docker logs "$cid"
+            exit 1
+          fi
+
+          docker exec "$cid" python -c '
+          import urllib.request
+
+          for path in ("/health/live", "/health/ready"):
+              with urllib.request.urlopen(
+                  "http://127.0.0.1:8000" + path,
+                  timeout=3
+              ) as response:
+                  assert response.status == 200
+                  print(f"PASS: {path} HTTP {response.status}")
+          '
+
+          echo "PASS: Runtime-minimal Docker CI smoke test"
