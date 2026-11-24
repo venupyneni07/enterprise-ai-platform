@@ -1,0 +1,20 @@
+# Exclude everything by default
+**
+
+# Allow required FastAPI source
+!apps/
+!apps/api/
+!apps/api/app/
+!apps/api/app/**
+
+# Allow dependency snapshot
+!apps/api/requirements.lock
+!apps/api/requirements.runtime.lock
+
+# Exclude generated or sensitive files
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
