@@ -134,3 +134,6 @@ async def safe_validation_exception_handler(
             }
         },
     )
+
+from .backend_checks import router as backend_router
+app.include_router(backend_router)

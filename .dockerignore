@@ -18,3 +18,4 @@
 **/.env.*
 **/*.pem
 **/*.key
+!apps/api/requirements.compose.lock

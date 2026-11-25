@@ -30,3 +30,4 @@ crash.*.log
 
 # Pytest
 .pytest_cache/
+.secrets/

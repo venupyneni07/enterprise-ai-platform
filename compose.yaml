@@ -1,0 +1,166 @@
+name: enterprise-ai-day17
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.compose
+
+    image: enterprise-ai-fastapi:day17-integrated
+
+    init: true
+    read_only: true
+
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m,mode=1777
+
+    cap_drop:
+      - ALL
+
+    security_opt:
+      - no-new-privileges:true
+
+    pids_limit: 128
+    mem_limit: 384m
+    cpus: 1.0
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform_app
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      S3_ENDPOINT_URL: http://objectstore:9090
+      S3_BUCKET: day17-ai-documents
+
+    secrets:
+      - postgres_password
+      - redis_password
+
+    networks:
+      - backend
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).close()"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+
+  postgres:
+    image: postgres:17-alpine
+
+    environment:
+      POSTGRES_USER: platform_app
+      POSTGRES_DB: platform
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+
+    secrets:
+      - postgres_password
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    networks:
+      - backend
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform_app -d platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    mem_limit: 512m
+    pids_limit: 128
+
+    security_opt:
+      - no-new-privileges:true
+
+
+  redis:
+    image: redis:7-alpine
+
+    command:
+      - redis-server
+      - --aclfile
+      - /run/secrets/redis_acl
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+
+    secrets:
+      - redis_password
+      - redis_acl
+
+    volumes:
+      - redis_data:/data
+
+    networks:
+      - backend
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'REDISCLI_AUTH="$(cat /run/secrets/redis_password)" redis-cli ping | grep -qx PONG'
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    mem_limit: 256m
+    pids_limit: 128
+
+    security_opt:
+      - no-new-privileges:true
+
+
+  objectstore:
+    image: adobe/s3mock:5.2.3
+
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /s3mockroot
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+
+    volumes:
+      - object_data:/s3mockroot
+
+    networks:
+      - backend
+
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/favicon.ico"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+
+    mem_limit: 768m
+    pids_limit: 128
+
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  object_data:
+
+secrets:
+  postgres_password:
+    file: ./.secrets/postgres_password
+  redis_password:
+    file: ./.secrets/redis_password
+  redis_acl:
+    file: ./.secrets/redis_acl

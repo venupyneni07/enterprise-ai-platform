@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1
+
+# Stage 1: Build dependency wheels
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
+
+WORKDIR /build
+
+COPY apps/api/requirements.compose.lock ./requirements.lock
+
+RUN python -m pip wheel \
+    --no-cache-dir \
+    --wheel-dir /wheels \
+    -r requirements.lock
+
+
+# Stage 2: Optimized application runtime
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS runtime
+
+# Upgrade affected Debian runtime packages
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
+        openssl libssl3t64 libc6 zlib1g; \
+    rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /workspace
+
+COPY apps/api/requirements.compose.lock /tmp/requirements.lock
+
+# Use builder wheels temporarily without persisting a COPY layer
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels,ro \
+    python -m pip install \
+    --no-index \
+    --find-links=/wheels \
+    --no-cache-dir \
+    -r /tmp/requirements.lock
+
+# Create non-root user before copying frequently changing code
+RUN groupadd --gid 10001 appgroup \
+    && useradd --uid 10001 \
+       --gid 10001 \
+       --no-create-home \
+       --shell /usr/sbin/nologin \
+       appuser
+
+COPY apps/api/app/ ./apps/api/app/
+
+USER 10001:10001
+
+EXPOSE 8000
+
+STOPSIGNAL SIGTERM
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).close()"]
+
+CMD ["python", "-m", "uvicorn", "apps.api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
