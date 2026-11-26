@@ -2,11 +2,13 @@ name: enterprise-ai-day17
 
 services:
   api:
+    stop_grace_period: 20s
+    command: ["python", "-m", "uvicorn", "apps.api.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]
     build:
       context: .
       dockerfile: Dockerfile.compose
 
-    image: enterprise-ai-fastapi:day17-integrated
+    image: enterprise-ai-fastapi:day18-reliability
 
     init: true
     read_only: true

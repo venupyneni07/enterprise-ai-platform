@@ -88,8 +88,8 @@ def test_readiness_failure_does_not_affect_liveness(monkeypatch):
 
     monkeypatch.setattr(
         main_module,
-        "dependency_available",
-        False,
+        "postgres_ready",
+        lambda: False,
     )
 
     live_response = client.get("/health/live")
@@ -105,26 +105,6 @@ def test_readiness_failure_does_not_affect_liveness(monkeypatch):
     assert ready_response.headers.get("X-Request-ID")
 
 
-def test_readiness_failure_does_not_affect_liveness(monkeypatch):
-    from apps.api.app import main as main_module
-
-    monkeypatch.setattr(
-        main_module,
-        "dependency_available",
-        False,
-    )
-
-    live_response = client.get("/health/live")
-    ready_response = client.get("/health/ready")
-
-    assert live_response.status_code == 200
-    assert live_response.json()["status"] == "alive"
-
-    assert ready_response.status_code == 503
-    assert ready_response.json()["detail"] == "Service is not ready"
-
-    assert live_response.headers.get("X-Request-ID")
-    assert ready_response.headers.get("X-Request-ID")
 
 
 def test_readiness_recovers_after_dependency_restored(monkeypatch):
@@ -132,8 +112,8 @@ def test_readiness_recovers_after_dependency_restored(monkeypatch):
 
     monkeypatch.setattr(
         main_module,
-        "dependency_available",
-        False,
+        "postgres_ready",
+        lambda: False,
     )
 
     failed_response = client.get("/health/ready")
@@ -143,8 +123,8 @@ def test_readiness_recovers_after_dependency_restored(monkeypatch):
 
     monkeypatch.setattr(
         main_module,
-        "dependency_available",
-        True,
+        "postgres_ready",
+        lambda: True,
     )
 
     recovered_response = client.get("/health/ready")

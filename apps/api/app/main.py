@@ -45,13 +45,11 @@ def liveness():
 
 from fastapi import HTTPException
 
-# Lab simulation only; not a real dependency check.
-dependency_available = True
 
 
 @app.get("/health/ready")
 def readiness():
-    if not dependency_available:
+    if not postgres_ready():
         raise HTTPException(
             status_code=503,
             detail="Service is not ready",
@@ -135,5 +133,5 @@ async def safe_validation_exception_handler(
         },
     )
 
-from .backend_checks import router as backend_router
+from .backend_checks import postgres_ready, router as backend_router
 app.include_router(backend_router)
