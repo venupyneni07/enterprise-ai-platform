@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/day14-fastapi, feature/day17-compose, feature/day18-reliability]
+    branches: [feature/day14-fastapi, feature/day17-compose, feature/day18-reliability, feature/day19-testing]
 
 permissions:
   contents: read
@@ -41,7 +41,7 @@ jobs:
             apps/api/tests/test_api.py
 
       - name: Run automated API tests
-        run: python -m pytest apps/api/tests/test_api.py -v
+        run: python -m pytest apps/api/tests -v
 
   docker-smoke:
     name: Runtime-Minimal Docker Smoke
@@ -123,3 +123,71 @@ jobs:
           '
 
           echo "PASS: Runtime-minimal Docker CI smoke test"
+
+
+  compose-integration:
+    name: Full-Stack Integration Tests
+    needs: [api-tests, docker-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: enterprise-ai-day19-ci
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare temporary credentials
+        run: bash scripts/ci/prepare-compose-secrets.sh
+
+      - name: Start integration environment
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Initialize test bucket
+        run: |
+          docker compose exec -T api python - <<'PYTHON'
+          import os
+          import boto3
+          from botocore.config import Config
+
+          endpoint = os.environ["S3_ENDPOINT_URL"]
+          assert endpoint == "http://objectstore:9090"
+
+          s3 = boto3.client(
+              "s3",
+              endpoint_url=endpoint,
+              aws_access_key_id="s3mock",
+              aws_secret_access_key="s3mock",
+              region_name="us-east-1",
+              config=Config(
+                  s3={"addressing_style": "path"},
+                  connect_timeout=3,
+                  read_timeout=3,
+                  retries={"max_attempts": 0},
+              ),
+          )
+          try:
+              s3.create_bucket(Bucket=os.environ["S3_BUCKET"])
+          finally:
+              s3.close()
+          PYTHON
+
+      - name: Run backend integration tests
+        run: |
+          for backend in postgres redis objectstore; do
+            docker compose exec -T api python - \
+              < "apps/api/integration_tests/test_${backend}.py"
+          done
+
+      - name: Run failure-path tests
+        run: |
+          bash apps/api/integration_tests/test_redis_failure.sh
+          bash apps/api/integration_tests/test_deadline.sh
+
+      - name: Cleanup integration environment
+        if: always()
+        run: docker compose down --remove-orphans
