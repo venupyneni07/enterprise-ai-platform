@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/day14-fastapi, feature/day17-compose, feature/day18-reliability, feature/day19-testing]
+    branches: [feature/day14-fastapi, feature/day17-compose, feature/day18-reliability, feature/day19-testing, feature/day20-ecs]
 
 permissions:
   contents: read

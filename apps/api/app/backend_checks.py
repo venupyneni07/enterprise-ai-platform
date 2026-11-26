@@ -16,12 +16,27 @@ from .logging_config import logger
 router = APIRouter()
 
 
+
+def read_secret(name: str) -> str:
+    mode = os.environ.get("APP_SECRET_SOURCE", "file")
+
+    if mode == "file":
+        value = Path(f"/run/secrets/{name.lower()}").read_text().strip()
+    elif mode == "env":
+        value = os.environ[name]
+    else:
+        raise ValueError("Unsupported secret source")
+
+    if not value:
+        raise ValueError("Empty secret")
+
+    return value
+
+
 def postgres_ready() -> bool:
     # PostgreSQL: read-only connectivity test
     try:
-        password = Path(
-            "/run/secrets/postgres_password"
-        ).read_text().strip()
+        password = read_secret("POSTGRES_PASSWORD")
 
         with psycopg.connect(
             host=os.environ["POSTGRES_HOST"],
@@ -54,7 +69,7 @@ def check_backends():
         client = redis.Redis(
             host=os.environ["REDIS_HOST"],
             port=int(os.environ["REDIS_PORT"]),
-            password=Path("/run/secrets/redis_password").read_text().strip(),
+            password=read_secret("REDIS_PASSWORD"),
             socket_connect_timeout=3,
             socket_timeout=3,
             retry=Retry(NoBackoff(), 0),
@@ -69,7 +84,10 @@ def check_backends():
         endpoint = os.environ["S3_ENDPOINT_URL"]
 
         # Lab-only guard: never call real AWS S3.
-        if endpoint != "http://objectstore:9090":
+        if endpoint not in {
+            "http://objectstore:9090",
+            "http://127.0.0.1:9090",
+        }:
             raise ValueError("Unexpected S3 endpoint")
 
         s3 = boto3.client(
