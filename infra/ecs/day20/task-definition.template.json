@@ -1,0 +1,250 @@
+{
+  "family": "enterprise-ai-day20",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "1024",
+  "memory": "3072",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "executionRoleArn": "arn:aws:iam::367986505593:role/enterprise-ai-day20-execution-role",
+  "containerDefinitions": [
+    {
+      "name": "postgres",
+      "image": "postgres@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+      "essential": true,
+      "cpu": 256,
+      "memory": 512,
+      "stopTimeout": 20,
+      "startTimeout": 120,
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U platform_app -d platform"
+        ],
+        "interval": 15,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 20
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/enterprise-ai-day20",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "environment": [
+        {
+          "name": "POSTGRES_USER",
+          "value": "platform_app"
+        },
+        {
+          "name": "POSTGRES_DB",
+          "value": "platform"
+        },
+        {
+          "name": "POSTGRES_INITDB_ARGS",
+          "value": "--auth-host=scram-sha-256"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "POSTGRES_PASSWORD",
+          "valueFrom": "__POSTGRES_SECRET_ARN__"
+        }
+      ],
+      "command": [
+        "postgres",
+        "-c",
+        "listen_addresses=127.0.0.1"
+      ]
+    },
+    {
+      "name": "redis",
+      "image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "essential": true,
+      "cpu": 128,
+      "memory": 256,
+      "stopTimeout": 20,
+      "startTimeout": 120,
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"
+        ],
+        "interval": 15,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 10
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/enterprise-ai-day20",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "user": "redis",
+      "secrets": [
+        {
+          "name": "REDIS_PASSWORD",
+          "valueFrom": "__REDIS_SECRET_ARN__"
+        }
+      ],
+      "command": [
+        "sh",
+        "-ec",
+        "\numask 077\nhash=$(printf \"%s\" \"$REDIS_PASSWORD\" | sha256sum)\nhash=${hash%% *}\nprintf \"user default on #%s ~* &* +@all\\n\" \"$hash\" > /data/ecs-users.acl\nunset REDIS_PASSWORD\nexec redis-server --bind 127.0.0.1 --aclfile /data/ecs-users.acl --appendonly yes --appendfsync everysec\n"
+      ]
+    },
+    {
+      "name": "objectstore",
+      "image": "adobe/s3mock@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92",
+      "essential": true,
+      "cpu": 384,
+      "memory": 768,
+      "stopTimeout": 20,
+      "startTimeout": 120,
+      "healthCheck": {
+        "command": [
+          "CMD",
+          "wget",
+          "--spider",
+          "-q",
+          "http://127.0.0.1:9090/favicon.ico"
+        ],
+        "interval": 15,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 30
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/enterprise-ai-day20",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "environment": [
+        {
+          "name": "COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS",
+          "value": "day17-ai-documents"
+        }
+      ]
+    },
+    {
+      "name": "api",
+      "image": "367986505593.dkr.ecr.ap-south-1.amazonaws.com/enterprise-ai-platform/fastapi@sha256:6b735ff78847369b9538899e57ced880e29ceb59c3f455284b3b842afd11c9bb",
+      "essential": true,
+      "cpu": 256,
+      "memory": 384,
+      "stopTimeout": 20,
+      "startTimeout": 120,
+      "healthCheck": {
+        "command": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).close()"
+        ],
+        "interval": 15,
+        "timeout": 5,
+        "retries": 5,
+        "startPeriod": 20
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/enterprise-ai-day20",
+          "awslogs-region": "ap-south-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "user": "10001:10001",
+      "readonlyRootFilesystem": true,
+      "linuxParameters": {
+        "initProcessEnabled": true,
+        "capabilities": {
+          "drop": [
+            "ALL"
+          ]
+        }
+      },
+      "portMappings": [
+        {
+          "containerPort": 8000,
+          "protocol": "tcp"
+        }
+      ],
+      "dependsOn": [
+        {
+          "containerName": "postgres",
+          "condition": "HEALTHY"
+        },
+        {
+          "containerName": "redis",
+          "condition": "HEALTHY"
+        },
+        {
+          "containerName": "objectstore",
+          "condition": "HEALTHY"
+        }
+      ],
+      "environment": [
+        {
+          "name": "APP_SECRET_SOURCE",
+          "value": "env"
+        },
+        {
+          "name": "POSTGRES_HOST",
+          "value": "127.0.0.1"
+        },
+        {
+          "name": "POSTGRES_PORT",
+          "value": "5432"
+        },
+        {
+          "name": "POSTGRES_USER",
+          "value": "platform_app"
+        },
+        {
+          "name": "POSTGRES_DB",
+          "value": "platform"
+        },
+        {
+          "name": "REDIS_HOST",
+          "value": "127.0.0.1"
+        },
+        {
+          "name": "REDIS_PORT",
+          "value": "6379"
+        },
+        {
+          "name": "S3_ENDPOINT_URL",
+          "value": "http://127.0.0.1:9090"
+        },
+        {
+          "name": "S3_BUCKET",
+          "value": "day17-ai-documents"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "POSTGRES_PASSWORD",
+          "valueFrom": "__POSTGRES_SECRET_ARN__"
+        },
+        {
+          "name": "REDIS_PASSWORD",
+          "valueFrom": "__REDIS_SECRET_ARN__"
+        }
+      ]
+    }
+  ]
+}
